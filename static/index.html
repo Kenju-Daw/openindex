@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OpenIndex · Governed Local Ingestion</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <nav class="topnav" aria-label="Primary">
+    <a class="brand" href="/">OpenIndex</a>
+    <div class="nav-links">
+      <a id="link-khl" href="http://127.0.0.1:3000" target="_blank" rel="noopener">Lab</a>
+      <a id="link-files" href="http://127.0.0.1:8083/" target="_blank" rel="noopener">Files</a>
+      <a id="link-raw" href="http://127.0.0.1:8083/files/kb/raw" target="_blank" rel="noopener">Raw corpus</a>
+      <a id="link-harness" href="http://127.0.0.1:8083/files/harness/OpenHarness-main" target="_blank" rel="noopener">OpenHarness</a>
+    </div>
+    <div class="nav-status" aria-live="polite">
+      <span class="badge" id="badge-ready" data-state="loading">—</span>
+      <span class="badge" id="badge-job" data-state="idle">Ingest idle</span>
+      <span class="badge" id="badge-gpu" data-state="idle">GPU</span>
+    </div>
+  </nav>
+
+  <header class="page-intro">
+    <div>
+      <p class="eyebrow">Governed local ingestion</p>
+      <h1>Build a searchable graph from your raw corpus.</h1>
+      <p>The coordinator schedules deterministic Graphify workers. Gemma enriches semantic content through the serialized Ollama lane.</p>
+    </div>
+    <a class="output-link" href="http://127.0.0.1:8083/files/kb/graphify-out" target="_blank" rel="noopener">
+      View indexed output ↗
+    </a>
+  </header>
+
+  <section class="file-metrics-bar" aria-label="Corpus file progress">
+    <div><b id="f-total">—</b><span>Files discovered</span></div>
+    <div><b id="f-processed">0</b><span>Files processed</span></div>
+    <div><b id="f-cached">0</b><span>Cached / skipped</span></div>
+    <div><b id="f-changed">0</b><span>Changed confirmed</span></div>
+    <div><b id="f-remaining">—</b><span>Files remaining</span></div>
+  </section>
+
+  <section class="metrics-bar" aria-label="Ingestion overview">
+    <div class="m"><b id="m-corpus">0</b><span>Repos discovered</span></div>
+    <div class="m"><b id="m-indexed">0</b><span>Indexed</span></div>
+    <div class="m"><b id="m-failed">0</b><span>Failed</span></div>
+    <div class="m"><b id="m-progress">0%</b><span>Progress</span></div>
+    <div class="m"><b id="m-engine">Code</b><span>Index mode</span></div>
+    <div class="m"><b id="m-eta">—</b><span>Queue ETA</span></div>
+    <div class="m wide"><b id="m-current">Nothing running</b><span>Current repository</span></div>
+  </section>
+
+  <main class="ingest-shell">
+    <section class="setup-pane" aria-labelledby="setup-title">
+      <div class="section-heading">
+        <span>01</span>
+        <div>
+          <h2 id="setup-title">Choose your corpus</h2>
+          <p>Each top-level folder is processed as one repository.</p>
+        </div>
+      </div>
+
+      <div class="source-control">
+        <div class="source-icon" aria-hidden="true">RAW</div>
+        <div class="source-copy">
+          <strong id="raw-stats">Checking corpus…</strong>
+          <code id="raw-path">—</code>
+        </div>
+        <button type="button" id="btn-raw-browse" class="btn-ghost">Change folder</button>
+      </div>
+      <div class="raw-location">
+        <span>Watched folder</span>
+        <code id="raw-path-full">—</code>
+      </div>
+      <label class="raw-set sr-only">
+        <span>Raw folder path</span>
+        <input id="raw-input" type="text" spellcheck="false" />
+      </label>
+      <div class="source-secondary">
+        <span class="shallow-badge" id="shallow-badge" data-on="0">Shallow discovery</span>
+        <button type="button" id="btn-raw-use" class="text-button" hidden>Use typed path</button>
+        <button type="button" id="btn-raw-reset" class="text-button">Restore default</button>
+      </div>
+      <p class="helper" id="raw-hint">The folder choice is saved across restarts. A hash watcher checks it every 30 seconds and never modifies source files.</p>
+
+      <div class="ingest-actions ingest-actions-top">
+        <button type="button" id="ingest-start" class="btn-go">Start / update all repositories</button>
+        <button type="button" id="ingest-pause" class="btn-hold" disabled>Pause</button>
+        <button type="button" id="ingest-resume" class="btn-hold" disabled>Resume</button>
+        <button type="button" id="ingest-stop" class="btn-stop" disabled>Stop</button>
+      </div>
+
+      <div class="section-heading step-two">
+        <span>02</span>
+        <div>
+          <h2>Configure indexing</h2>
+          <p>Start with code-only. Semantic mode also reads documents with Gemma.</p>
+        </div>
+      </div>
+
+      <div class="config-grid">
+        <label>
+          Index mode
+          <select id="ingest-mode">
+            <option value="code">Code only · fast, no LLM</option>
+            <option value="semantic">Full semantic · Ollama + Gemma</option>
+          </select>
+          <small id="mode-guidance">Deterministic AST indexing. Gemma is not called.</small>
+        </label>
+        <div class="plain-setting">
+          <span>Repository processing</span>
+          <strong>2 repositories at once</strong>
+          <small>Each lane uses four file parsers. Cached files are skipped.</small>
+          <input id="ingest-workers" type="hidden" value="4" />
+        </div>
+        <label>
+          Repository limit
+          <input id="ingest-limit" type="number" min="0" value="0" />
+          <small>0 indexes all</small>
+        </label>
+      </div>
+
+      <p class="safety-note">Outputs are written per repository to <code>~/kb_data/graphify-out</code>. Source files are never modified.</p>
+    </section>
+
+    <section class="progress-pane" aria-labelledby="progress-title">
+      <div class="progress-head">
+        <div>
+          <p class="eyebrow">Live ingestion</p>
+          <h2 id="progress-title">Queue progress</h2>
+        </div>
+        <span class="run-state" id="ingest-state" data-state="idle">Idle</span>
+      </div>
+
+      <section class="execution-flow" aria-labelledby="flow-title">
+        <div class="flow-title-row">
+          <div>
+            <h3 id="flow-title">Execution loop</h3>
+            <p id="flow-caption">Waiting for a queue to start.</p>
+          </div>
+          <div class="resource-lanes" aria-label="Compute resources">
+            <span id="lane-cpu" data-state="ready">CPU · ready</span>
+            <span id="lane-gpu" data-state="idle">GPU · idle</span>
+            <span id="lane-disk" data-state="ready">Disk · ready</span>
+          </div>
+        </div>
+
+        <div class="watcher-strip">
+          <span class="watcher-dot" id="watcher-dot" data-state="starting"></span>
+          <div>
+            <strong id="watcher-state">Hash watcher starting</strong>
+            <small id="watcher-detail">Building a safe metadata baseline.</small>
+          </div>
+        </div>
+
+        <div class="flow-chart" id="flow-chart">
+          <div class="flow-node" id="flow-discover" data-state="waiting">
+            <span class="flow-index">1</span>
+            <strong>Discover</strong>
+            <small id="flow-discover-detail">Raw folder</small>
+          </div>
+          <span class="flow-edge" aria-hidden="true">→</span>
+          <div class="flow-node" id="flow-queue" data-state="waiting">
+            <span class="flow-index">2</span>
+            <strong>Queue</strong>
+            <small id="flow-queue-detail">Repositories</small>
+          </div>
+          <span class="flow-edge" aria-hidden="true">→</span>
+          <div class="flow-node" id="flow-worker-a" data-state="waiting">
+            <span class="flow-index">3</span>
+            <strong>Worker A</strong>
+            <small id="flow-worker-a-detail">CPU · idle</small>
+          </div>
+          <div class="flow-node" id="flow-worker-b" data-state="waiting">
+            <span class="flow-index">3</span>
+            <strong>Worker B</strong>
+            <small id="flow-worker-b-detail">CPU · idle</small>
+          </div>
+          <span class="flow-edge" aria-hidden="true">→</span>
+          <div class="flow-node" id="flow-semantic" data-state="waiting">
+            <span class="flow-index">4</span>
+            <strong>GPU queue</strong>
+            <small id="flow-gpu-detail">Gemma · idle</small>
+          </div>
+          <span class="flow-edge" aria-hidden="true">→</span>
+          <div class="flow-node" id="flow-checkpoint" data-state="waiting">
+            <span class="flow-index">5</span>
+            <strong>Checkpoint</strong>
+            <small>graph.json</small>
+          </div>
+          <span class="flow-edge loop-edge" aria-hidden="true">↻</span>
+          <div class="flow-node" id="flow-next" data-state="waiting">
+            <span class="flow-index">6</span>
+            <strong>Next repo</strong>
+            <small>Repeat loop</small>
+          </div>
+          <div class="loop-return" aria-hidden="true">
+            <span>checkpoint saved</span>
+            <b>↩ next repository returns to queue</b>
+          </div>
+        </div>
+      </section>
+
+      <div class="progress-track" role="progressbar" aria-label="Ingestion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ingest-progress">
+        <span id="ingest-progress-fill"></span>
+      </div>
+      <div class="progress-copy">
+        <strong id="ingest-progress-text">Ready to index</strong>
+        <span id="ingest-current">No repository active</span>
+        <span id="ingest-eta">ETA —</span>
+      </div>
+
+      <div class="run-facts" aria-label="Run timing resources and output">
+        <div><span>Started</span><b id="run-started">—</b></div>
+        <div><span>Total runtime</span><b id="run-runtime">—</b></div>
+        <div><span>CPU load</span><b id="run-cpu">—</b></div>
+        <div><span>GPU</span><b id="run-gpu">Idle</b></div>
+        <div><span>Energy used</span><b id="run-energy">—</b></div>
+        <div><span>Graph output</span><b id="run-output">0 nodes</b></div>
+        <div><span>Wiki articles</span><b id="run-articles">0</b></div>
+        <div><span>Cached files</span><b id="run-cache">0</b></div>
+      </div>
+
+      <div class="worker-grid" aria-label="Repository worker lanes">
+        <article class="worker-card" id="worker-a-card" data-state="idle">
+          <div><strong>CPU worker A</strong><span id="worker-a-state">Idle</span></div>
+          <b id="worker-a-repo">Waiting for work</b>
+          <small id="worker-a-detail">4 AST workers · ETA —</small>
+        </article>
+        <article class="worker-card" id="worker-b-card" data-state="idle">
+          <div><strong>CPU worker B</strong><span id="worker-b-state">Idle</span></div>
+          <b id="worker-b-repo">Waiting for work</b>
+          <small id="worker-b-detail">4 AST workers · ETA —</small>
+        </article>
+        <article class="worker-card gpu-card" id="gpu-card" data-state="idle">
+          <div><strong>Shared GPU lane</strong><span id="gpu-state">Idle</span></div>
+          <b id="gpu-repo">Gemma is not running</b>
+          <small id="gpu-detail">Queue depth 0 · concurrency 1</small>
+        </article>
+      </div>
+
+      <section class="narration-block" aria-labelledby="narration-title">
+        <div class="narration-head">
+          <div>
+            <h3 id="narration-title">Coordinator narration</h3>
+            <span>Measured events and decisions—not private chain-of-thought.</span>
+          </div>
+          <button type="button" id="narration-follow" class="btn-ghost sm" aria-pressed="true">Following</button>
+        </div>
+        <div class="narration-stream" id="narration" role="log" aria-live="polite">
+          <p class="narration-empty">Waiting for coordinator events.</p>
+        </div>
+      </section>
+
+      <section class="approval-block" id="approval-block" hidden>
+        <div class="narration-head">
+          <div><h3>Semantic approvals</h3><span>Document and image changes wait before using Gemma.</span></div>
+        </div>
+        <div id="approval-list" class="approval-list"></div>
+      </section>
+
+      <details class="log-block">
+        <summary>Raw Graphify log</summary>
+        <pre class="stream ingest-stream" id="ingest-log" aria-live="polite">Choose a corpus and start indexing.</pre>
+      </details>
+
+      <details class="log-block" id="activity-block">
+        <summary>Recent system activity</summary>
+        <ul id="activity" class="feed"></ul>
+      </details>
+    </section>
+
+    <aside class="inspector-pane">
+      <h2>Execution policy</h2>
+      <div class="policy-list">
+        <div>
+          <span>Semantic model</span>
+          <strong id="policy-model">Gemma</strong>
+        </div>
+        <div>
+          <span>Governance</span>
+          <strong>OpenHarness</strong>
+        </div>
+        <div>
+          <span>Indexer</span>
+          <strong>Graphify</strong>
+        </div>
+        <div>
+          <span>GPU lane</span>
+          <strong id="policy-gpu">Checking…</strong>
+        </div>
+        <div>
+          <span>CPU lanes</span>
+          <strong>2 × 4 AST workers</strong>
+        </div>
+        <div>
+          <span>Semantic concurrency</span>
+          <strong>1 · locked</strong>
+        </div>
+      </div>
+      <div class="guardrail-note">
+        <strong>16 GB VRAM policy</strong>
+        <span>Ollama only. vLLM stays off. Repositories are checkpointed individually.</span>
+      </div>
+
+      <h2>Corpus summary</h2>
+      <div class="corpus-summary" id="corpus-summary">
+        <div class="corpus-row"><b id="corpus-repos">0</b><span>Repositories</span></div>
+        <div class="corpus-row"><b id="corpus-mode">—</b><span>Discovery mode</span></div>
+        <div class="corpus-row"><b id="corpus-cached">0</b><span>Cached repositories</span></div>
+        <div class="corpus-row"><b id="corpus-articles">0</b><span>Wiki articles</span></div>
+      </div>
+
+      <h2>Pipeline readiness</h2>
+      <ul id="stages" class="stage-list"></ul>
+      <p class="one muted" id="notes"></p>
+
+      <details class="diagnostics">
+        <summary>Diagnostics</summary>
+        <div id="sources" class="sources"></div>
+        <ul id="sessions" class="feed"></ul>
+        <table class="events">
+          <thead>
+            <tr><th>Time</th><th>Agent</th><th>In</th><th>Out</th><th>ms</th><th>Task</th></tr>
+          </thead>
+          <tbody id="events"></tbody>
+        </table>
+      </details>
+    </aside>
+  </main>
+
+  <section class="advanced-console">
+    <details>
+      <summary>Advanced · OpenHarness agent console</summary>
+      <p>Optional troubleshooting console—not part of the ingestion workflow.</p>
+      <label for="task-prompt">Agent instruction</label>
+      <textarea id="task-prompt" rows="3" placeholder="Ask OpenHarness to inspect or diagnose an ingestion issue…"></textarea>
+      <div class="control-meta">
+        <label>Skill <select id="task-skill"><option value="">none</option></select></label>
+        <label>Turns <input id="task-turns" type="number" min="1" max="12" value="3" /></label>
+        <p class="phase" id="phase-line">Phase: idle</p>
+      </div>
+      <div class="agent-actions">
+        <button type="button" id="btn-start" class="btn-go">Run agent</button>
+        <button type="button" id="btn-pause" class="btn-hold" disabled>Pause</button>
+        <button type="button" id="btn-resume" class="btn-hold" disabled>Resume</button>
+        <button type="button" id="btn-stop" class="btn-stop" disabled>Stop</button>
+        <button type="button" id="btn-dryrun" class="btn-ghost">Dry-run</button>
+        <button type="button" id="btn-refresh" class="btn-ghost">Refresh</button>
+      </div>
+      <div id="skills-needed" class="chip-row"></div>
+      <div id="skills-all" class="chip-row"></div>
+      <div class="panel-head">
+        <h2>Agent output</h2>
+        <button type="button" id="toggle-log" class="btn-ghost sm">Collapse</button>
+      </div>
+      <pre class="stream short" id="task-out">No agent run.</pre>
+      <pre class="stream short" id="dryrun-out">No dry-run yet.</pre>
+    </details>
+  </section>
+
+  <dialog id="browse-dialog" class="browse-dialog" aria-labelledby="browse-title">
+    <div class="browse-head">
+      <h2 id="browse-title">Select raw folder</h2>
+      <button type="button" id="browse-close" class="btn-ghost sm" aria-label="Close">✕</button>
+    </div>
+    <div class="browse-shortcuts" id="browse-shortcuts"></div>
+    <div class="browse-nav">
+      <button type="button" id="browse-up" class="btn-ghost sm">↑ Up</button>
+      <span class="shallow-badge" id="browse-shallow-badge" data-on="0">Shallow scan active</span>
+      <code id="browse-path" class="browse-path">—</code>
+    </div>
+    <div class="browse-list" id="browse-list" role="listbox" aria-label="Folder contents"></div>
+    <p class="browse-sel" id="browse-sel">Selected: —</p>
+    <p class="browse-page" id="browse-page"></p>
+    <div class="browse-foot">
+      <label class="browse-check"><input type="checkbox" id="browse-show-files" checked /> Show files</label>
+      <div class="browse-foot-actions">
+        <button type="button" id="browse-more" class="btn-ghost" hidden>Load more</button>
+        <button type="button" id="browse-cancel" class="btn-ghost">Cancel</button>
+        <button type="button" id="browse-use" class="btn-go">Use this folder</button>
+      </div>
+    </div>
+  </dialog>
+
+  <footer>
+    <span id="meta">—</span>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>

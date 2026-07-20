@@ -1,11 +1,11 @@
 # OpenIndex / OpenWiki ops dashboard.
 #
-# Design notes (why host network + identical host paths):
-# - The server links to sibling localhost services (Ollama :11434, khl-ui :3000,
-#   Open WebUI :8081, filebrowser :8083) and graphify's semantic mode calls
-#   Ollama over HTTP — host networking keeps every URL true with no rewrites.
-# - KB_ROOT and the raw corpus are bind-mounted at their real host paths so the
-#   kb_data/raw symlink (-> ~/Downloads/harness/content) resolves unchanged.
+# Configure via .env (copy .env.example). Design notes:
+# - host networking: the server links to sibling localhost services (Ollama
+#   :11434, lab UIs) and graphify's semantic mode calls Ollama over HTTP —
+#   host mode keeps every URL true with no rewrites.
+# - KB_ROOT and the raw corpus are bind-mounted at their real host paths so
+#   any kb_root/raw symlink into the corpus resolves unchanged in-container.
 # - No GPU needed in-container: LLM work happens in Ollama on the host.
 services:
   openwiki-dash:
@@ -14,10 +14,9 @@ services:
     network_mode: host           # dashboard on :3090, Ollama/lab links stay localhost
     restart: unless-stopped
     environment:
-      KB_ROOT: /home/kenju/kb_data
-      KB_DASH_PORT: "3090"
+      KB_ROOT: ${KB_ROOT:?set in .env — state/output root, e.g. /home/you/kb_data}
+      KB_DASH_PORT: ${KB_DASH_PORT:-3090}
+      KB_HARNESS_CONTENT: ${CORPUS_ROOT:?set in .env — raw corpus folder}
     volumes:
-      - /home/kenju/kb_data:/home/kenju/kb_data                             # state, outputs, wiki
-      - /home/kenju/Downloads/harness/content:/home/kenju/Downloads/harness/content:ro  # raw corpus (never written)
-      # Optional: OpenHarness binary if installed on the host
-      - /home/kenju/.local/bin:/home/kenju/.local/bin:ro
+      - ${KB_ROOT}:${KB_ROOT}                    # state, outputs, wiki
+      - ${CORPUS_ROOT}:${CORPUS_ROOT}:ro         # raw corpus (never written)

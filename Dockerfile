@@ -13,8 +13,8 @@ WORKDIR /app
 COPY server.py start.sh README.md ./
 COPY static/ static/
 
-# Same defaults as start.sh; overridden via compose environment.
-ENV KB_ROOT=/home/kenju/kb_data \
+# Neutral defaults; real values come from compose environment (.env).
+ENV KB_ROOT=/data/kb \
     KB_DASH_PORT=3090
 
 # /api/status answers without touching the GPU or corpus.
